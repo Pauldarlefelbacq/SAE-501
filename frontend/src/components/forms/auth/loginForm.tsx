@@ -10,7 +10,7 @@ export function LoginForm({ onShowSignup }: LoginFormProps){
     const [state, login, pending] = useActionState(Login, null)
 
     return(
-        <section className="flex min-h-svh w-full items-center justify-center px-6 py-12">
+        <section className="flex min-h-svh w-full items-center justify-center px-6 ">
             <form className="w-full max-w-md space-y-6" action={login}>
                 <h1 className="text-3xl font-semibold">Connexion</h1>
                 <label className="block space-y-2">
@@ -37,7 +37,7 @@ export function LoginForm({ onShowSignup }: LoginFormProps){
                 <span className="grid w-fit mx-auto">
                     <Button
                         disabled={pending}
-                        text={pending ? "Inscription..." : "S'inscrire"}
+                        text={pending ? "Connection..." : "Se connecter"}
                         type="submit"
                         variant="secondary"
                     />
