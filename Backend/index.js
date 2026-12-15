@@ -245,10 +245,14 @@ async function getUserByMail(mail){
 };
 async function addUser(nom, password, mail, preferences){
     return new Promise((resolve, reject) => {
-        db.run('INSERT INTO users (nomUser, passwordUser, mailUser, preferences) VALUES (?, ?, ?, ?)', nom, password, mail, preferences, (err, rows) => {
-            if (err){return reject(err);}
-            resolve(rows);
-        });
+        db.run(
+            'INSERT INTO users (nomUser, passwordUser, mailUser, preferences) VALUES (?, ?, ?, ?)',
+            [nom, password, mail, preferences],
+            function (err) {
+                if (err) return reject(err);
+                resolve(this.lastID);
+            }
+        );
     })
 };
 
@@ -440,7 +444,10 @@ app.post('/auth/login', async (req, res) => {
         const user = await getUserByMail(mail);
         if (user && await bcrypt.compare(password, user.passwordUser)){
             req.session.user = {id: user.idUser, mail: mail, nom: user.nomUser};
-            return res.status(200).send('Connexion réussie');
+            return res.status(200).json({
+                message: 'Connexion réussie',
+                user: req.session.user
+            });
         } else {
             return res.status(401).send('Identifiants invalides');
         }
@@ -454,18 +461,21 @@ app.post('/auth/signup', async (req, res) => {
     const mail = req.body.mail;
     const password = req.body.password;
     const preferences = req.body.preferences;
-    const usersResponse = await getAllUsers()
-    const users = await usersResponse;
-
-    users.forEach(user => {
-        if (mail === user.mailUser){
-            res.send("Mail déjà pris")
+    try {
+        const users = await getAllUsers();
+        if (users.some(user => mail === user.mailUser)) {
+            return res.status(409).json({ error: 'Mail déjà pris' });
         }
-    });
-    let passwordHashed = bcrypt.hashSync(password, salt);
-    // partie initialisation mdp
-    await addUser(nom, passwordHashed, mail, preferences);
-    res.send("Inscription réussi")
+
+        const passwordHashed = await bcrypt.hash(password, salt);
+        await addUser(nom, passwordHashed, mail, preferences);
+        const user = await getUserByMail(mail);
+        if (!user) throw new Error('Inscription échouée');
+        req.session.user = {id: user.idUser, mail: user.mailUser, nom: user.nomUser};
+        res.status(201).json({ message: 'Inscription réussie', user: req.session.user });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
 //      Voyages

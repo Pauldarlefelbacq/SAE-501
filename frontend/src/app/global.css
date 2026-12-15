@@ -1,0 +1,22 @@
+@import url("https://fonts.googleapis.com/css2?family=Climate+Crisis:YEAR@1979&display=swap");
+@import "tailwindcss";
+
+@theme {
+  --color-beige: #ECDBC6;
+  --color-orange: #EE7C4D;
+  --color-teal: #576F6C;
+  --color--grey: #3B4842;
+  --color-turquoise: #8EB2B2;
+
+  --font-climate: "Climate Crisis", sans-serif;
+}
+
+@theme inline {
+  --color-background: var(--color-beige);
+  --color-surface: var(--color-turquoise);
+  --color-primary: var(--color-teal);
+  --color-on-primary: #FFFFFF;
+  --color-secondary: var(--color-teal);
+  --color-accent: var(--color-orange);
+  --color-text: var(--color-grey);
+}
