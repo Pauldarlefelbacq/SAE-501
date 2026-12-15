@@ -13,8 +13,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <header className="border-b-4 border-brand-tertiary bg-brand-main text-white">
           <nav className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-3">
             <ul className="flex items-center gap-5">
-              <li><Link className="font-semibold transition-colors hover:text-brand-secondary" href="/">Accueil</Link></li>
-              <li><Link className="font-semibold transition-colors hover:text-brand-secondary" href="/drops">Drops</Link></li>
+              <li><Link className="navlink relative" href="/">Accueil</Link></li>
+              <li><a className="navlink relative" href="/">Voyage</a></li>
             </ul>
           </nav>
         </header>

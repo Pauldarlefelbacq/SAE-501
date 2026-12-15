@@ -478,6 +478,10 @@ app.post('/auth/signup', async (req, res) => {
     }
 });
 
+app.get('/auth/me', (req, res) => {
+    res.json({ user: req.session.user || null });
+});
+
 //      Voyages
 app.get('/voyages', isLogged, async (req, res) => {
     try {

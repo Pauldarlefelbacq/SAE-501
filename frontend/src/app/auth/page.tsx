@@ -21,7 +21,7 @@ export default function LoginPage(){
     }, { scope: viewportRef, dependencies: [showingSignup] })
 
     return(
-        <main ref={viewportRef} className="w-full overflow-hidden">
+        <main ref={viewportRef} className="w-full max-h-svh overflow-hidden">
             <div ref={trackRef} className="flex w-[200%]">
                 <div className="w-1/2 shrink-0">
                     <LoginForm onShowSignup={() => setShowingSignup(true)} />

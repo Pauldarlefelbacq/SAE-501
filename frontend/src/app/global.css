@@ -1,4 +1,5 @@
 @import url("https://fonts.googleapis.com/css2?family=Climate+Crisis:YEAR@1979&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Nunito+Sans:ital,opsz,wght@0,6..12,200..1000;1,6..12,200..1000&display=swap");
 @import "tailwindcss";
 
 @theme {
@@ -9,6 +10,7 @@
   --color-turquoise: #8EB2B2;
 
   --font-climate: "Climate Crisis", sans-serif;
+  --font-nunito: "Nunito Sans", sans-serif;
 }
 
 @theme inline {
@@ -19,4 +21,48 @@
   --color-secondary: var(--color-teal);
   --color-accent: var(--color-orange);
   --color-text: var(--color-grey);
+}
+
+body{
+    font-family:var(--font-nunito);
+    background-color: var(--color-background);
+}
+
+h1, h2{
+    font-family: var(--font-climate);
+    letter-spacing: 0.25rem;
+    color: var(--color-accent)
+}
+
+h1{
+    font-size: 2rem;
+}
+
+.supertext{
+    font-size: clamp(2rem, 4rem, 6rem);
+}
+
+.navlink::before {
+    content: '';
+    position: absolute;bottom: 0;left: 0;width: 100%;height: 0.1rem;background-color: var(--color-primary);
+
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform 0.3s ease-in-out;
+}
+.navlink::after{
+    content: "";
+    width: 100%;
+    height: 0.1rem;
+
+    background-color: var(--color-primary);
+    position: absolute;
+    bottom: -5px;
+    left: 0;
+    transform-origin: left;
+    transition: transform 0.4s ease-in-out;
+}
+.navlink:hover::after{
+    transform: scaleX(0);
+    transform-origin: right;
 }
