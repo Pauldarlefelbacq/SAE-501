@@ -21,7 +21,7 @@ app.use(session({
         httpOnly: true,
         secure: false,
         sameSite: 'lax',
-        maxAge: 30*60*1000
+        maxAge: 60*60*1000
     }
 }));
 
@@ -257,41 +257,144 @@ async function addUser(nom, password, mail, preferences){
 };
 
 //      Voyages
-async function getAllTripIdFromUserId(userId){
-    return new Promise((resolve, reject) => {
-        db.get('SELECT idVoyage FROM Participe WHERE idUser = ? LIMIT 1', [userId], (err, row) => {
-            if (err){return reject(err);}
-            resolve(row);
-        });
-    })
-};
 async function getAllTripFromUser(userId){
-    return new Promise(async (resolve, reject) => {
-        const tripId = await getAllTripIdFromUserId(userId);
-        if (!tripId) {
-            return resolve([]);
-        }
+    return new Promise((resolve, reject) => {
         db.all(
-            `SELECT Voyage.* FROM Voyage
-             INNER JOIN Participe ON Voyage.idVoyage = Participe.idVoyage
-             WHERE Participe.idUser = ?`,
+            `SELECT Voyage.*,
+                    Participant.nomUser AS participantNom,
+                    LastEtape.idEtape AS lastEtapeId,
+                    LastEtape.labelEtape AS lastEtapeLabel,
+                    LastEtape.dateArrivee AS lastEtapeDateArrivee,
+                    LastEtape.dateDepart AS lastEtapeDateDepart,
+                    LastEtape.ordre AS lastEtapeOrdre,
+                    LastEtape.lat AS lastEtapeLat,
+                    LastEtape.lng AS lastEtapeLng,
+                    LastEtape.idHebergement AS lastEtapeIdHebergement
+             FROM Voyage
+             LEFT JOIN Etape AS LastEtape
+               ON LastEtape.idEtape = (
+                   SELECT destination.idEtape
+                   FROM Etape AS destination
+                   WHERE destination.idVoyage = Voyage.idVoyage
+                   ORDER BY destination.ordre DESC, destination.idEtape DESC
+                   LIMIT 1
+               )
+             INNER JOIN Participe AS CurrentMember
+               ON CurrentMember.idVoyage = Voyage.idVoyage
+             INNER JOIN Participe AS TripMember
+               ON TripMember.idVoyage = Voyage.idVoyage
+             INNER JOIN Users AS Participant
+               ON Participant.idUser = TripMember.idUser
+             WHERE CurrentMember.idUser = ?
+             ORDER BY Voyage.idVoyage, TripMember.idUser`,
             [userId],
             (err, rows) => {
                 if (err){return reject(err);}
-                resolve(rows);
+                const trips = new Map();
+                for (const row of rows) {
+                    let trip = trips.get(row.idVoyage);
+                    if (!trip) {
+                        trip = {
+                            idVoyage: row.idVoyage,
+                            titre: row.titre,
+                            dateDebut: row.dateDebut,
+                            dateFin: row.dateFin,
+                            participants: [],
+                            lastEtape: row.lastEtapeId === null ? null : {
+                                idEtape: row.lastEtapeId,
+                                labelEtape: row.lastEtapeLabel,
+                                dateArrivee: row.lastEtapeDateArrivee,
+                                dateDepart: row.lastEtapeDateDepart,
+                                ordre: row.lastEtapeOrdre,
+                                lat: row.lastEtapeLat,
+                                lng: row.lastEtapeLng,
+                                idHebergement: row.lastEtapeIdHebergement,
+                            },
+                        };
+                        trips.set(row.idVoyage, trip);
+                    }
+                    trip.participants.push(row.participantNom);
+                }
+                resolve(Array.from(trips.values()));
             }
         );
     })
 }
 
 async function getTripById(tripId){
-    return new Promise(async (resolve, reject) => {
+    return new Promise((resolve, reject) => {
         db.all(`
-            SELECT * FROM Voyage WHERE idVoyage = ?
-            `, tripId, (err, rows) => {
-                if (err){return reject(err);}
-                resolve(rows);
-            })
+            SELECT Voyage.*,
+                   TripMember.idUser AS participantId,
+                   Participant.nomUser AS participantNom,
+                   Etape.idEtape AS etapeId,
+                   Etape.labelEtape AS etapeLabel,
+                   Etape.dateArrivee AS etapeDateArrivee,
+                   Etape.dateDepart AS etapeDateDepart,
+                   Etape.ordre AS etapeOrdre,
+                   Etape.lat AS etapeLat,
+                   Etape.lng AS etapeLng,
+                   Etape.idHebergement AS etapeIdHebergement,
+                   Activites.idActivite AS activiteId,
+                   Activites.labelActivite AS activiteLabel
+            FROM Voyage
+            LEFT JOIN Participe AS TripMember
+                ON TripMember.idVoyage = Voyage.idVoyage
+            LEFT JOIN Users AS Participant
+                ON Participant.idUser = TripMember.idUser
+            LEFT JOIN Etape
+                ON Etape.idVoyage = Voyage.idVoyage
+            LEFT JOIN Activites
+                ON Activites.idEtape = Etape.idEtape
+            WHERE Voyage.idVoyage = ?
+            ORDER BY Etape.ordre, Etape.idEtape, Activites.idActivite, TripMember.idUser
+        `, [tripId], (err, rows) => {
+            if (err) return reject(err);
+            if (rows.length === 0) return resolve(null);
+
+            const voyage = {
+                idVoyage: rows[0].idVoyage,
+                titre: rows[0].titre,
+                dateDebut: rows[0].dateDebut,
+                dateFin: rows[0].dateFin,
+                participants: [],
+                etapes: [],
+            };
+            const participantIds = new Set();
+            const etapesById = new Map();
+
+            for (const row of rows) {
+                if (row.participantId !== null && !participantIds.has(row.participantId)) {
+                    participantIds.add(row.participantId);
+                    voyage.participants.push(row.participantNom);
+                }
+                if (row.etapeId !== null) {
+                    let etape = etapesById.get(row.etapeId);
+                    if (!etape) {
+                        etape = {
+                            idEtape: row.etapeId,
+                            labelEtape: row.etapeLabel,
+                            dateArrivee: row.etapeDateArrivee,
+                            dateDepart: row.etapeDateDepart,
+                            ordre: row.etapeOrdre,
+                            lat: row.etapeLat,
+                            lng: row.etapeLng,
+                            idHebergement: row.etapeIdHebergement,
+                            activites: [],
+                        };
+                        etapesById.set(row.etapeId, etape);
+                        voyage.etapes.push(etape);
+                    }
+                    if (row.activiteId !== null && !etape.activites.some(activite => activite.idActivite === row.activiteId)) {
+                        etape.activites.push({
+                            idActivite: row.activiteId,
+                            labelActivite: row.activiteLabel,
+                        });
+                    }
+                }
+            }
+            resolve(voyage);
+        });
     })
 }
 
