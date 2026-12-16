@@ -21,7 +21,7 @@ export default async function HomeHero(){
             <img src="/greenmountain-1.png" alt="" className="size-full absolute right-0 top-0 object-cover" />
             <div
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-b from-0% to-background shadow-[0_-8px_24px_rgba(87,111,108,0.35)]"
+                className="absolute inset-x-0 bottom-0 h-14 bg-linear-to-b from-0% to-background shadow-[0_-8px_24px_rgba(87,111,108,0.35)]"
             />
         </section>
     )

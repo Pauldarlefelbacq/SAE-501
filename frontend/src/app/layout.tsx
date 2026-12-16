@@ -10,7 +10,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
     >
       <body className="min-h-full flex flex-col">
-        <header className="border-b-4 border-brand-tertiary bg-brand-main text-white">
+        <header className="sticky top-0 text-white">
           <nav className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-3">
             <ul className="flex items-center gap-5">
               <li><Link className="navlink relative" href="/">Accueil</Link></li>
