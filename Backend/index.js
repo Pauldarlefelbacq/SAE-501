@@ -1,6 +1,7 @@
 const express = require('express');
 const session = require('express-session')
 const path = require('path');
+const crypto = require('crypto');
 const app = express();
 const sqlite3 = require('sqlite3').verbose();
 const bcrypt = require('bcrypt');
@@ -120,6 +121,14 @@ db.exec(`
         dateInvitation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(idVoyage, mailInvite)
     );
+
+    CREATE TABLE IF NOT EXISTS VoyageShareLinks(
+        idShareLink INTEGER PRIMARY KEY,
+        token TEXT NOT NULL UNIQUE,
+        idVoyage INTEGER NOT NULL UNIQUE REFERENCES Voyage(idVoyage) ON DELETE CASCADE,
+        createdBy INTEGER NOT NULL REFERENCES Users(idUser) ON DELETE CASCADE,
+        createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
 `, (err) => {
     if (err) console.error('Database initialization failed:', err.message);
 });
@@ -197,6 +206,27 @@ function requireStepMember(req, res, next){
             if (!row) return res.status(404).json({ error: 'Étape introuvable' });
             if (!row.idUser) return res.status(403).json({ error: 'Accès réservé aux membres du voyage' });
             req.stepAccess = row;
+            next();
+        }
+    );
+}
+
+function requireTodoMember(req, res, next){
+    if (!req.session.user || !req.session.user.id){
+        return res.status(401).json({ error: 'Vous devez être connecté' });
+    }
+
+    db.get(
+        `SELECT Todos.idTodo
+         FROM Todos
+         INNER JOIN Participe
+           ON Participe.idVoyage = Todos.idVoyage
+         WHERE Todos.idTodo = ? AND Todos.idVoyage = ? AND Participe.idUser = ?`,
+        [req.params.todoId, req.params.id, req.session.user.id],
+        (err, row) => {
+            if (err) return res.status(500).json({ error: err.message });
+            if (!row) return res.status(404).json({ error: 'Tâche introuvable' });
+            req.todoAccess = row;
             next();
         }
     );
@@ -335,6 +365,8 @@ async function getTripById(tripId){
                    Etape.lat AS etapeLat,
                    Etape.lng AS etapeLng,
                    Etape.idHebergement AS etapeIdHebergement,
+                   Transports.idTransport AS transportId,
+                   Transports.labelTransport AS transportLabel,
                    Activites.idActivite AS activiteId,
                    Activites.labelActivite AS activiteLabel
             FROM Voyage
@@ -346,6 +378,8 @@ async function getTripById(tripId){
                 ON Etape.idVoyage = Voyage.idVoyage
             LEFT JOIN Activites
                 ON Activites.idEtape = Etape.idEtape
+            LEFT JOIN Transports
+                ON Transports.idEtape = Etape.idEtape
             WHERE Voyage.idVoyage = ?
             ORDER BY Etape.ordre, Etape.idEtape, Activites.idActivite, TripMember.idUser
         `, [tripId], (err, rows) => {
@@ -380,6 +414,10 @@ async function getTripById(tripId){
                             lat: row.etapeLat,
                             lng: row.etapeLng,
                             idHebergement: row.etapeIdHebergement,
+                            transport: row.transportId === null ? null : {
+                                idTransport: row.transportId,
+                                labelTransport: row.transportLabel,
+                            },
                             activites: [],
                         };
                         etapesById.set(row.etapeId, etape);
@@ -595,15 +633,30 @@ app.get('/voyages', isLogged, async (req, res) => {
     }
 })
 
-app.get('/voyages/:id', async (req, res) => {
-    const tripId = req.params.id;
+app.get('/voyages/:id', requireTripMember, async (req, res) => {
     try {
-        const voyage = await getTripById(tripId);
-        res.json(voyage);
+        const voyage = await getTripById(req.tripAccess.idVoyage);
+        res.json({ ...voyage, canInvite: req.tripAccess.isOwner });
     } catch (err) {
         res.status(500).send('Erreur serveur : ' + err.message);
     }
 })
+
+app.get('/voyages/:id/members', requireTripMember, async (req, res) => {
+    try {
+        const members = await queryAll(
+            `SELECT Users.idUser, Users.nomUser, Participe.isOwner
+             FROM Participe
+             INNER JOIN Users ON Users.idUser = Participe.idUser
+             WHERE Participe.idVoyage = ?
+             ORDER BY Participe.isOwner DESC, Users.nomUser`,
+            [req.tripAccess.idVoyage]
+        );
+        res.json(members);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
 
 app.patch('/voyages/:id', canModifyVoyage, async (req, res) => {
     const tripId = req.params.id;
@@ -655,9 +708,12 @@ app.post('/voyages/:id/etapes', requireTripMember, async (req, res) => {
 })
 
 app.post('/voyages/:id/steps', requireTripMember, async (req, res) => {
-    const { labelEtape, dateArrivee, dateDepart, lat, lng, idHebergement } = req.body;
+    const { labelEtape, labelTransport, dateArrivee, dateDepart, lat, lng, idHebergement } = req.body;
     if (typeof labelEtape !== 'string' || !labelEtape.trim()) {
         return res.status(400).json({ error: 'labelEtape est obligatoire' });
+    }
+    if (labelTransport !== undefined && labelTransport !== null && typeof labelTransport !== 'string') {
+        return res.status(400).json({ error: 'labelTransport doit être une chaîne' });
     }
 
     try {
@@ -670,8 +726,18 @@ app.post('/voyages/:id/steps', requireTripMember, async (req, res) => {
             lng === undefined ? null : lng,
             idHebergement === undefined ? null : idHebergement
         );
+        if (typeof labelTransport === 'string' && labelTransport.trim()) {
+            await execute(
+                'INSERT INTO Transports(labelTransport, idEtape) VALUES(?, ?)',
+                [labelTransport.trim(), stepId]
+            );
+        }
         const step = await queryOne('SELECT * FROM Etape WHERE idEtape = ?', [stepId]);
-        res.status(201).json(step);
+        const transport = await queryOne(
+            'SELECT idTransport, labelTransport FROM Transports WHERE idEtape = ?',
+            [stepId]
+        );
+        res.status(201).json({ ...step, transport: transport || null, activites: [] });
     } catch (err) {
         res.status(400).json({ error: err.message });
     }
@@ -777,6 +843,65 @@ app.post('/voyages/:id/messages', requireTripMember, async (req, res) => {
     }
 });
 
+app.get('/voyages/:id/todos', requireTripMember, async (req, res) => {
+    try {
+        const todos = await queryAll(
+            `SELECT Todos.idTodo, Todos.text, Todos.done, Todos.idUser, Users.nomUser
+             FROM Todos
+             INNER JOIN Users ON Users.idUser = Todos.idUser
+             WHERE Todos.idVoyage = ?
+             ORDER BY Todos.done, Todos.idTodo`,
+            [req.tripAccess.idVoyage]
+        );
+        res.json(todos);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/voyages/:id/todos', requireTripMember, async (req, res) => {
+    const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+    if (!text) return res.status(400).json({ error: 'text est obligatoire' });
+
+    try {
+        const result = await execute(
+            'INSERT INTO Todos(text, idVoyage, idUser) VALUES(?, ?, ?)',
+            [text, req.tripAccess.idVoyage, req.session.user.id]
+        );
+        const todo = await queryOne(
+            `SELECT Todos.idTodo, Todos.text, Todos.done, Todos.idUser, Users.nomUser
+             FROM Todos
+             INNER JOIN Users ON Users.idUser = Todos.idUser
+             WHERE Todos.idTodo = ?`,
+            [result.lastID]
+        );
+        res.status(201).json(todo);
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+
+app.patch('/voyages/:id/todos/:todoId', requireTripMember, requireTodoMember, async (req, res) => {
+    if (![true, false, 0, 1].includes(req.body.done)) {
+        return res.status(400).json({ error: 'done doit être un booléen' });
+    }
+
+    try {
+        const done = req.body.done === true || req.body.done === 1 ? 1 : 0;
+        await execute('UPDATE Todos SET done = ? WHERE idTodo = ?', [done, req.todoAccess.idTodo]);
+        const todo = await queryOne(
+            `SELECT Todos.idTodo, Todos.text, Todos.done, Todos.idUser, Users.nomUser
+             FROM Todos
+             INNER JOIN Users ON Users.idUser = Todos.idUser
+             WHERE Todos.idTodo = ?`,
+            [req.todoAccess.idTodo]
+        );
+        res.json(todo);
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+
 app.post('/voyages/:id/invitations', requireTripMember, async (req, res) => {
     if (!req.tripAccess.isOwner) {
         return res.status(403).json({ error: 'Seul le propriétaire peut inviter des membres' });
@@ -799,6 +924,52 @@ app.post('/voyages/:id/invitations', requireTripMember, async (req, res) => {
     } catch (err) {
         const status = err.code === 'SQLITE_CONSTRAINT' ? 409 : 500;
         res.status(status).json({ error: err.message });
+    }
+});
+
+app.post('/voyages/:id/share-link', requireTripMember, async (req, res) => {
+    if (!req.tripAccess.isOwner) {
+        return res.status(403).json({ error: 'Seul le propriétaire peut créer un lien d’invitation' });
+    }
+
+    try {
+        let shareLink = await queryOne(
+            'SELECT token FROM VoyageShareLinks WHERE idVoyage = ?',
+            [req.tripAccess.idVoyage]
+        );
+        if (!shareLink) {
+            const token = crypto.randomBytes(32).toString('hex');
+            await execute(
+                'INSERT OR IGNORE INTO VoyageShareLinks(token, idVoyage, createdBy) VALUES(?, ?, ?)',
+                [token, req.tripAccess.idVoyage, req.session.user.id]
+            );
+            shareLink = await queryOne(
+                'SELECT token FROM VoyageShareLinks WHERE idVoyage = ?',
+                [req.tripAccess.idVoyage]
+            );
+        }
+        if (!shareLink) throw new Error('Impossible de créer le lien d’invitation');
+        res.json({ token: shareLink.token });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/share-links/:token/accept', isLogged, async (req, res) => {
+    try {
+        const shareLink = await queryOne(
+            'SELECT idVoyage FROM VoyageShareLinks WHERE token = ?',
+            [req.params.token]
+        );
+        if (!shareLink) return res.status(404).json({ error: 'Lien d’invitation introuvable' });
+
+        await execute(
+            'INSERT OR IGNORE INTO Participe(idUser, idVoyage, isOwner) VALUES(?, ?, 0)',
+            [req.session.user.id, shareLink.idVoyage]
+        );
+        res.json({ idVoyage: shareLink.idVoyage });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
     }
 });
 
