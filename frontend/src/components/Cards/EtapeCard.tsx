@@ -34,6 +34,15 @@ export default function EtapeCard({ etape }: { etape: Etape }){
                 <p>Départ le {formatDate(etape.dateDepart)}</p>
             </span>
 
+            <section className="mt-4" aria-labelledby={`etape-${etape.idEtape}-transport`}>
+                <h3 id={`etape-${etape.idEtape}-transport`} className="font-bold">
+                    Transport
+                </h3>
+                <p className="mt-1 text-sm">
+                    {etape.transport?.labelTransport ?? "Aucun transport prévu."}
+                </p>
+            </section>
+
             <section className="mt-4" aria-labelledby={`etape-${etape.idEtape}-activites`}>
                 <h3 id={`etape-${etape.idEtape}-activites`} className="font-bold">
                     Activités
